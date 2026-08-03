@@ -1,0 +1,30 @@
+# Gradle & Build outputs
+.gradle/
+.kotlin/
+build/
+**/build/
+
+# Local configuration & environment files
+local.properties
+android-sdk/
+jdk-17/
+jdk-21/
+
+# Log files and temporary files
+*.log
+build_error.txt
+
+# IDE & Editor files
+.idea/
+*.iml
+.vscode/
+.DS_Store
+
+# OS generated files
+Thumbs.db
+
+# Android & Kotlin artifacts
+*.apk
+*.aab
+*.keystore
+*.jks

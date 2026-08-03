@@ -1,0 +1,28 @@
+CREATE TABLE reward_event (
+    id TEXT NOT NULL PRIMARY KEY,
+    task_id TEXT,
+    type TEXT NOT NULL,
+    xp_delta INTEGER NOT NULL,
+    energy_delta INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    metadata_json TEXT
+);
+
+insertRewardEvent:
+INSERT INTO reward_event (id, task_id, type, xp_delta, energy_delta, created_at, metadata_json)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
+selectRewardEvent:
+SELECT * FROM reward_event WHERE id = ?;
+
+selectRewardEventsForTask:
+SELECT * FROM reward_event WHERE task_id = ?;
+
+selectAllRewardEvents:
+SELECT * FROM reward_event ORDER BY created_at DESC;
+
+deleteRewardEvent:
+DELETE FROM reward_event WHERE id = ?;
+
+deleteAllRewardEvents:
+DELETE FROM reward_event;

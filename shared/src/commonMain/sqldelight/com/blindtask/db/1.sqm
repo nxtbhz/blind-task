@@ -1,0 +1,44 @@
+-- Migration from version 1 to version 2
+
+ALTER TABLE task ADD COLUMN reward_granted_at INTEGER;
+
+CREATE TABLE user_progress (
+    userId TEXT NOT NULL PRIMARY KEY,
+    total_xp INTEGER NOT NULL DEFAULT 0,
+    available_xp INTEGER NOT NULL DEFAULT 0,
+    current_energy INTEGER NOT NULL DEFAULT 0,
+    max_energy INTEGER NOT NULL DEFAULT 3,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE reward_event (
+    id TEXT NOT NULL PRIMARY KEY,
+    task_id TEXT,
+    type TEXT NOT NULL,
+    xp_delta INTEGER NOT NULL,
+    energy_delta INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    metadata_json TEXT
+);
+
+CREATE TABLE daily_reroll_ledger (
+    day_key TEXT NOT NULL PRIMARY KEY,
+    paid_reroll_used INTEGER NOT NULL DEFAULT 0,
+    cooldown_break_used INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE badge_unlock (
+    badge_code TEXT NOT NULL PRIMARY KEY,
+    unlocked_at INTEGER,
+    progress_current INTEGER NOT NULL DEFAULT 0,
+    progress_target INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE habit_snapshot (
+    day_key TEXT NOT NULL PRIMARY KEY,
+    completed_count INTEGER NOT NULL DEFAULT 0,
+    urgent_completed_count INTEGER NOT NULL DEFAULT 0,
+    postponed_count INTEGER NOT NULL DEFAULT 0,
+    completed_before_noon_count INTEGER NOT NULL DEFAULT 0
+);

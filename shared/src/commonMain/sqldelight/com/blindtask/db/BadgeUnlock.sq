@@ -1,0 +1,30 @@
+CREATE TABLE badge_unlock (
+    badge_code TEXT NOT NULL PRIMARY KEY,
+    unlocked_at INTEGER,
+    progress_current INTEGER NOT NULL DEFAULT 0,
+    progress_target INTEGER NOT NULL DEFAULT 0
+);
+
+insertBadgeUnlock:
+INSERT INTO badge_unlock (badge_code, unlocked_at, progress_current, progress_target)
+VALUES (?, ?, ?, ?);
+
+upsertBadgeUnlock:
+INSERT OR REPLACE INTO badge_unlock (badge_code, unlocked_at, progress_current, progress_target)
+VALUES (?, ?, ?, ?);
+
+updateBadgeProgress:
+UPDATE badge_unlock SET
+    progress_current = ?,
+    progress_target = ?,
+    unlocked_at = ?
+WHERE badge_code = ?;
+
+selectBadgeUnlock:
+SELECT * FROM badge_unlock WHERE badge_code = ?;
+
+selectAllBadgeUnlocks:
+SELECT * FROM badge_unlock ORDER BY unlocked_at DESC;
+
+deleteBadgeUnlock:
+DELETE FROM badge_unlock WHERE badge_code = ?;

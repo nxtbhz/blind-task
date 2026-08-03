@@ -1,0 +1,33 @@
+CREATE TABLE user_progress (
+    userId TEXT NOT NULL PRIMARY KEY,
+    total_xp INTEGER NOT NULL DEFAULT 0,
+    available_xp INTEGER NOT NULL DEFAULT 0,
+    current_energy INTEGER NOT NULL DEFAULT 0,
+    max_energy INTEGER NOT NULL DEFAULT 3,
+    updated_at INTEGER NOT NULL
+);
+
+insertUserProgress:
+INSERT INTO user_progress (userId, total_xp, available_xp, current_energy, max_energy, updated_at)
+VALUES (?, ?, ?, ?, ?, ?);
+
+upsertUserProgress:
+INSERT OR REPLACE INTO user_progress (userId, total_xp, available_xp, current_energy, max_energy, updated_at)
+VALUES (?, ?, ?, ?, ?, ?);
+
+updateUserProgress:
+UPDATE user_progress SET
+    total_xp = ?,
+    available_xp = ?,
+    current_energy = ?,
+    max_energy = ?,
+    updated_at = ?
+WHERE userId = ?;
+
+selectUserProgress:
+SELECT * FROM user_progress WHERE userId = ?;
+
+deleteUserProgress:
+DELETE FROM user_progress WHERE userId = ?;
+
+

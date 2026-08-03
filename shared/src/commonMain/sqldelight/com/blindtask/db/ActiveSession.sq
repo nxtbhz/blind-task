@@ -1,0 +1,17 @@
+CREATE TABLE active_session (
+    id          TEXT NOT NULL PRIMARY KEY,
+    task_id     TEXT NOT NULL,
+    drawn_at    INTEGER NOT NULL,
+    lock_until  INTEGER,                         -- NULL quando não há cooldown
+    state       TEXT NOT NULL                    -- 'IDLE' | 'ACTIVE' | 'COOLDOWN'
+);
+
+upsertSession:
+INSERT OR REPLACE INTO active_session (id, task_id, drawn_at, lock_until, state)
+VALUES (?, ?, ?, ?, ?);
+
+selectActiveSession:
+SELECT * FROM active_session LIMIT 1;
+
+deleteSession:
+DELETE FROM active_session;
