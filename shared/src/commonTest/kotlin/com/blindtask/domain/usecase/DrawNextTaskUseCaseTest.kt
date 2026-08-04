@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.Instant
 
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 class DrawNextTaskUseCaseTest {
 
@@ -81,6 +82,25 @@ class DrawNextTaskUseCaseTest {
         val result = useCase()
 
         assertTrue(result is DrawResult.CooldownActive)
+    }
+
+    @Test
+    fun `limpa cooldown expirado antes de criar a nova sessao`() = runTest {
+        val task = makeTask()
+        val taskRepo = FakeTaskRepository(listOf(task))
+        val expiredSession = makeSession(
+            taskId = task.id,
+            state = SessionState.COOLDOWN,
+            lockUntil = fixedClock.now() - 1.seconds,
+        )
+        val sessionRepo = FakeSessionRepository(expiredSession)
+        val useCase = DrawNextTaskUseCase(taskRepo, sessionRepo, fixedClock, fixedRandom)
+
+        val result = useCase()
+
+        assertTrue(result is DrawResult.TaskAssigned)
+        assertEquals(SessionState.ACTIVE, sessionRepo.getActiveSession()?.state)
+        assertEquals(task.id, sessionRepo.getActiveSession()?.taskId)
     }
 
     @Test

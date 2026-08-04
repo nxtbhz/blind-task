@@ -32,7 +32,7 @@ class EvaluateBadgesUseCase(
         val today = now.toLocalDateTime(tz).date
         val todayKey = today.toString()
 
-        val completedTasks = taskRepository.getCompletedTasks()
+        val completedStats = taskRepository.getCompletedTaskStats()
         val snapshot = progressRepository.getSnapshot(todayKey)
         val newlyUnlocked = mutableListOf<BadgeCode>()
 
@@ -53,7 +53,7 @@ class EvaluateBadgesUseCase(
         }
 
         // ── URGENT_HUNTER: 10 urgent completions total ────────────────────────
-        val urgentCount = completedTasks.count { it.urgency.name == "URGENT" }
+        val urgentCount = completedStats.urgentCompleted
         val urgentHunter = badgeRepository.getByCode(BadgeCode.URGENT_HUNTER)
         if (!urgentHunter.isUnlocked) {
             val updated = BadgeUnlock(

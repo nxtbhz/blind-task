@@ -9,6 +9,7 @@ data class InboxUiState(
     val titleInput: String = "",
     val urgency: UrgencyLevel = UrgencyLevel.NORMAL,
     val isSaving: Boolean = false,
+    val saveError: String? = null,
     val savedFeedback: Boolean = false,
     val stats: InboxStats = InboxStats(0, 0),
     val userProgress: UserProgress? = null,

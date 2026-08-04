@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -250,41 +251,46 @@ private fun EnergyIndicator(
     maxEnergy: Int,
     modifier: Modifier = Modifier
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "EnergyPulse")
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 0.93f,
-        targetValue = 1.07f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "PulseScale"
-    )
-    val pulseAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.5f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "PulseAlpha"
-    )
+    val (pulseScale, pulseAlpha) = if (currentEnergy == 1) {
+        val infiniteTransition = rememberInfiniteTransition(label = "EnergyPulse")
+        val scale by infiniteTransition.animateFloat(
+            initialValue = 0.93f,
+            targetValue = 1.07f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1200, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "PulseScale"
+        )
+        val alpha by infiniteTransition.animateFloat(
+            initialValue = 0.5f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1200, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "PulseAlpha"
+        )
+        scale to alpha
+    } else {
+        1f to 1f
+    }
 
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        val isCritical = currentEnergy == 1
         for (i in 1..maxEnergy) {
             val isActive = i <= currentEnergy
-            val isCritical = currentEnergy == 1
             val scale = if (isActive && isCritical) pulseScale else 1f
             val alpha = if (isActive) (if (isCritical) pulseAlpha else 1f) else 0.15f
-            val tintColor = if (isActive) Color(0xFF06B6D4) else Color(0x22FFFFFF)
 
             Box(
                 modifier = Modifier
                     .size(28.dp)
+                    .graphicsLayer(scaleX = scale, scaleY = scale)
                     .alpha(alpha)
                     .glassmorphic(CircleShape)
                     .border(
@@ -325,7 +331,7 @@ private fun BadgeCard(
         modifier = modifier
             .alpha(alpha)
             .fillMaxWidth()
-            .height(110.dp)
+            .heightIn(min = 110.dp)
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -354,7 +360,7 @@ private fun BadgeCard(
                     )
                     Text(
                         text = description,
-                        fontSize = 10.sp,
+                        fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
                         lineHeight = 12.sp,
                         maxLines = 2
@@ -369,7 +375,7 @@ private fun BadgeCard(
                     CustomProgressBar(progress = progressFraction)
                     Text(
                         text = "$progress / $target",
-                        fontSize = 8.sp,
+                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f),
                         modifier = Modifier.fillMaxWidth(),
                         textAlign = TextAlign.End
@@ -378,14 +384,14 @@ private fun BadgeCard(
             } else if (isUnlocked) {
                 Text(
                     text = "Conquistado! 🎉",
-                    fontSize = 9.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color(0xFFF59E0B)
                 )
             } else {
                 Text(
                     text = "Bloqueado",
-                    fontSize = 9.sp,
+                    fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.4f)
                 )
             }

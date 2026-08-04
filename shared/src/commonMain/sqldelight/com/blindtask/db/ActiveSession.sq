@@ -11,7 +11,9 @@ INSERT OR REPLACE INTO active_session (id, task_id, drawn_at, lock_until, state)
 VALUES (?, ?, ?, ?, ?);
 
 selectActiveSession:
-SELECT * FROM active_session LIMIT 1;
+SELECT * FROM active_session
+ORDER BY drawn_at DESC
+LIMIT 1;
 
 deleteSession:
 DELETE FROM active_session;

@@ -5,7 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.blindtask.domain.entity.enums.UrgencyLevel
@@ -53,7 +54,8 @@ fun InboxScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(24.dp)
-                .widthIn(max = 520.dp),
+                .widthIn(max = 520.dp)
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -179,6 +181,14 @@ fun InboxScreen(
                     },
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 3,
+                    isError = uiState.saveError != null || uiState.titleInput.trim().length > 200,
+                    supportingText = {
+                        val error = uiState.saveError
+                        when {
+                            error != null -> Text(error, color = MaterialTheme.colorScheme.error)
+                            else -> Text("${uiState.titleInput.trim().length}/200")
+                        }
+                    },
                     shape = RoundedCornerShape(16.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = Color(0x0CFFFFFF),
@@ -189,7 +199,7 @@ fun InboxScreen(
                     ),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = {
-                        if (uiState.titleInput.isNotBlank() && !uiState.isSaving) {
+                        if (uiState.titleInput.isNotBlank() && uiState.titleInput.trim().length <= 200 && !uiState.isSaving) {
                             onIntent(InboxIntent.SaveTask)
                         }
                     }),
@@ -230,7 +240,7 @@ fun InboxScreen(
                 // Action Button
                 Button(
                     onClick = { onIntent(InboxIntent.SaveTask) },
-                    enabled = uiState.titleInput.isNotBlank() && !uiState.isSaving,
+                    enabled = uiState.titleInput.isNotBlank() && uiState.titleInput.trim().length <= 200 && !uiState.isSaving,
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
@@ -341,7 +351,11 @@ private fun UrgencySelectionChip(
     val textColor = if (selected) selectedColor else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
 
     Surface(
-        modifier = modifier.clickable(onClick = onClick),
+        modifier = modifier.selectable(
+            selected = selected,
+            onClick = onClick,
+            role = Role.RadioButton,
+        ),
         color = selectedColor.copy(alpha = alpha),
         shape = RoundedCornerShape(12.dp),
         border = if (selected) BorderStroke(1.5.dp, borderColor) else BorderStroke(1.dp, Color(0x10FFFFFF))

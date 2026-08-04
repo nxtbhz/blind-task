@@ -12,6 +12,7 @@ data class ArenaUiState(
     val postponeReason: String = "",
     val postponeError: String? = null,
     val showAbandonDialog: Boolean = false,
+    val showPaidRerollDialog: Boolean = false,
     val abandonReason: String = "",
     val abandonError: String? = null,
     val snackMessage: String? = null,
@@ -23,6 +24,10 @@ sealed class ArenaMode {
     data object Idle : ArenaMode()
     data object BacklogEmpty : ArenaMode()
     data class TaskActive(val task: Task) : ArenaMode()
-    data class Cooldown(val remainingSeconds: Long, val until: Instant) : ArenaMode()
+    /**
+     * `until` is stable for the whole cooldown. The visual countdown is kept by
+     * the composable itself so the entire arena is not animated every second.
+     */
+    data class Cooldown(val until: Instant) : ArenaMode()
     data object Drawing : ArenaMode()   // animação de sorteio
 }

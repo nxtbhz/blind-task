@@ -21,13 +21,18 @@ class SessionRepositoryImpl(
     }
 
     override suspend fun upsertSession(session: ActiveSession) = kotlinx.coroutines.withContext(Dispatchers.IO) {
-        database.activeSessionQueries.upsertSession(
-            id = session.id.toString(),
-            task_id = session.taskId.toString(),
-            drawn_at = session.drawnAt.epochSeconds,
-            lock_until = session.lockUntil?.epochSeconds,
-            state = session.state.name
-        )
+        // The schema historically allowed several rows. Replacing inside a
+        // transaction preserves the one-session invariant even on old data.
+        database.transaction {
+            database.activeSessionQueries.deleteSession()
+            database.activeSessionQueries.upsertSession(
+                id = session.id.toString(),
+                task_id = session.taskId.toString(),
+                drawn_at = session.drawnAt.epochSeconds,
+                lock_until = session.lockUntil?.epochSeconds,
+                state = session.state.name
+            )
+        }
     }
 
     override suspend fun clearSession() = kotlinx.coroutines.withContext(Dispatchers.IO) {

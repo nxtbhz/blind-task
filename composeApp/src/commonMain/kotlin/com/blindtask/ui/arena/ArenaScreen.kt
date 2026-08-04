@@ -3,6 +3,8 @@ package com.blindtask.ui.arena
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -10,7 +12,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -26,11 +27,13 @@ import com.blindtask.presentation.arena.ArenaIntent
 import com.blindtask.presentation.arena.ArenaMode
 import com.blindtask.presentation.arena.ArenaUiState
 import com.blindtask.ui.theme.glassmorphic
+import kotlinx.datetime.Clock
 
 @Composable
 fun ArenaScreen(
     uiState: ArenaUiState,
     onIntent: (ArenaIntent) -> Unit,
+    onSnackConsumed: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -116,14 +119,16 @@ fun ArenaScreen(
                     is ArenaMode.TaskActive -> ActiveTaskContent(
                         task = mode.task,
                         userProgress = uiState.userProgress,
+                        isLoading = uiState.isLoading,
                         onComplete = { onIntent(ArenaIntent.CompleteTask) },
                         onPostpone = { onIntent(ArenaIntent.ShowPostponeDialog) },
                         onReroll = { onIntent(ArenaIntent.PaidReroll) },
                         onAbandon = { onIntent(ArenaIntent.ShowAbandonDialog) }
                     )
                     is ArenaMode.Cooldown -> CooldownContent(
-                        remaining = mode.remainingSeconds,
+                        until = mode.until,
                         userProgress = uiState.userProgress,
+                        isLoading = uiState.isLoading,
                         onBreakCooldown = { onIntent(ArenaIntent.BreakCooldown) }
                     )
                     is ArenaMode.BacklogEmpty -> EmptyBacklogContent()
@@ -138,18 +143,53 @@ fun ArenaScreen(
                 error = uiState.postponeError,
                 onConfirm = { reason -> onIntent(ArenaIntent.PostponeTask(reason)) },
                 onDismiss = { onIntent(ArenaIntent.DismissPostponeDialog) },
+                isLoading = uiState.isLoading,
             )
         }
 
         // Abandon Dialog
         if (uiState.showAbandonDialog) {
-            AbandonDialog(
+            ReasonDialog(
                 reason = uiState.abandonReason,
                 error = uiState.abandonError,
+                title = "Abandonar Missão?",
+                message = "⚠️ AVISO: Abandonar uma missão ativa penaliza você com -10 XP, sem alteração de energia!\n\nDescreva o motivo real de desistir desta missão (mínimo 30 caracteres).",
+                confirmLabel = "Abandonar (-10 XP)",
+                confirmColor = MaterialTheme.colorScheme.error,
                 onConfirm = { reason -> onIntent(ArenaIntent.AbandonTask(reason)) },
                 onDismiss = { onIntent(ArenaIntent.DismissAbandonDialog) },
+                isLoading = uiState.isLoading,
             )
         }
+
+        if (uiState.showPaidRerollDialog) {
+            ReasonDialog(
+                reason = "",
+                error = uiState.abandonError,
+                title = "Trocar missão por reroll?",
+                message = "A missão volta para a caixa e esta troca custa 50 XP. Descreva o motivo real para trocar esta missão (mínimo 30 caracteres).",
+                confirmLabel = "Trocar missão (-50 XP)",
+                confirmColor = Color(0xFFF59E0B),
+                onConfirm = { reason -> onIntent(ArenaIntent.PurchasePaidReroll(reason)) },
+                onDismiss = { onIntent(ArenaIntent.DismissPaidRerollDialog) },
+                isLoading = uiState.isLoading,
+            )
+        }
+
+        val snackbarHostState = remember { SnackbarHostState() }
+        uiState.snackMessage?.let { message ->
+            LaunchedEffect(message) {
+                snackbarHostState.showSnackbar(message)
+                onSnackConsumed()
+            }
+        }
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(16.dp),
+        )
     }
 }
 
@@ -158,6 +198,7 @@ private fun IdleContent(isLoading: Boolean, onDraw: () -> Unit) {
     Column(
         modifier = Modifier
             .glassmorphic(RoundedCornerShape(24.dp))
+            .verticalScroll(rememberScrollState())
             .padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(24.dp)
@@ -228,6 +269,7 @@ private fun DrawingContent() {
     Column(
         modifier = Modifier
             .glassmorphic(RoundedCornerShape(24.dp))
+            .verticalScroll(rememberScrollState())
             .padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(24.dp)
@@ -274,6 +316,7 @@ private fun DrawingContent() {
 private fun ActiveTaskContent(
     task: Task,
     userProgress: UserProgress?,
+    isLoading: Boolean,
     onComplete: () -> Unit,
     onPostpone: () -> Unit,
     onReroll: () -> Unit,
@@ -282,6 +325,7 @@ private fun ActiveTaskContent(
     Column(
         modifier = Modifier
             .glassmorphic(RoundedCornerShape(24.dp))
+            .verticalScroll(rememberScrollState())
             .padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(20.dp)
@@ -376,6 +420,7 @@ private fun ActiveTaskContent(
         ) {
             Button(
                 onClick = onComplete,
+                enabled = !isLoading,
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.secondary,
@@ -388,6 +433,7 @@ private fun ActiveTaskContent(
 
             OutlinedButton(
                 onClick = onPostpone,
+                enabled = !isLoading,
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.outlinedButtonColors(
                     contentColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
@@ -405,7 +451,7 @@ private fun ActiveTaskContent(
                 val hasEnoughRerollXp = (userProgress?.availableXp ?: 0) >= 50
                 OutlinedButton(
                     onClick = onReroll,
-                    enabled = hasEnoughRerollXp,
+                    enabled = hasEnoughRerollXp && !isLoading,
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = Color(0xFFF59E0B)
@@ -422,6 +468,7 @@ private fun ActiveTaskContent(
 
                 Button(
                     onClick = onAbandon,
+                    enabled = !isLoading,
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.2f),
@@ -443,10 +490,22 @@ private fun ActiveTaskContent(
 
 @Composable
 private fun CooldownContent(
-    remaining: Long,
+    until: kotlinx.datetime.Instant,
     userProgress: UserProgress?,
+    isLoading: Boolean,
     onBreakCooldown: () -> Unit,
 ) {
+    // This state belongs to the timer only. It avoids re-running the arena's
+    // AnimatedContent transition once per second.
+    var nowSeconds by remember(until) { mutableLongStateOf(Clock.System.now().epochSeconds) }
+    LaunchedEffect(until) {
+        while (true) {
+            nowSeconds = Clock.System.now().epochSeconds
+            if (nowSeconds >= until.epochSeconds) break
+            kotlinx.coroutines.delay(1_000L)
+        }
+    }
+    val remaining = (until.epochSeconds - nowSeconds).coerceAtLeast(0L)
     val minutes = remaining / 60
     val seconds = remaining % 60
     val hasEnoughXp = (userProgress?.availableXp ?: 0) >= 30
@@ -454,6 +513,7 @@ private fun CooldownContent(
     Column(
         modifier = Modifier
             .glassmorphic(RoundedCornerShape(24.dp))
+            .verticalScroll(rememberScrollState())
             .padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(20.dp)
@@ -494,7 +554,7 @@ private fun CooldownContent(
 
         Button(
             onClick = onBreakCooldown,
-            enabled = hasEnoughXp,
+            enabled = hasEnoughXp && !isLoading,
             shape = RoundedCornerShape(16.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = Color(0xFFF59E0B),
@@ -516,6 +576,7 @@ private fun EmptyBacklogContent() {
     Column(
         modifier = Modifier
             .glassmorphic(RoundedCornerShape(24.dp))
+            .verticalScroll(rememberScrollState())
             .padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(24.dp)
@@ -551,8 +612,9 @@ private fun PostponeDialog(
     error: String?,
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
+    isLoading: Boolean,
 ) {
-    var localReason by remember { mutableStateOf(reason) }
+    var localReason by remember(reason) { mutableStateOf(reason) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -604,7 +666,7 @@ private fun PostponeDialog(
         confirmButton = {
             Button(
                 onClick = { onConfirm(localReason) },
-                enabled = localReason.trim().length >= 30,
+                enabled = localReason.trim().length >= 30 && !isLoading,
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.error,
@@ -625,28 +687,33 @@ private fun PostponeDialog(
 }
 
 @Composable
-private fun AbandonDialog(
+private fun ReasonDialog(
     reason: String,
     error: String?,
+    title: String,
+    message: String,
+    confirmLabel: String,
+    confirmColor: Color,
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
+    isLoading: Boolean,
 ) {
-    var localReason by remember { mutableStateOf(reason) }
+    var localReason by remember(reason) { mutableStateOf(reason) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                "Abandonar Missão?",
+                title,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.error
+                color = confirmColor
             )
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    "⚠️ AVISO: Abandonar uma missão ativa penaliza você com -10 XP, sem alteração de energia!\n\nDescreva o motivo real de desistir desta missão (mínimo 30 caracteres).",
+                    message,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
                 )
@@ -654,14 +721,14 @@ private fun AbandonDialog(
                 OutlinedTextField(
                     value = localReason,
                     onValueChange = { localReason = it },
-                    label = { Text("Motivo do abandono") },
+                    label = { Text("Motivo") },
                     placeholder = { Text("Ex: A tarefa requer uma ferramenta que não está configurada...") },
                     minLines = 3,
                     isError = error != null,
                     supportingText = error?.let { { Text(it, color = MaterialTheme.colorScheme.error) } },
                     shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = MaterialTheme.colorScheme.error,
+                        focusedBorderColor = confirmColor,
                         unfocusedBorderColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.2f),
                     ),
                     modifier = Modifier.fillMaxWidth()
@@ -684,14 +751,14 @@ private fun AbandonDialog(
         confirmButton = {
             Button(
                 onClick = { onConfirm(localReason) },
-                enabled = localReason.trim().length >= 30,
+                enabled = localReason.trim().length >= 30 && !isLoading,
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError
+                    containerColor = confirmColor,
+                    contentColor = if (confirmColor == Color(0xFFF59E0B)) Color.Black else MaterialTheme.colorScheme.onError
                 )
             ) {
-                Text("Abandonar (-10 XP)", fontWeight = FontWeight.SemiBold)
+                Text(confirmLabel, fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {

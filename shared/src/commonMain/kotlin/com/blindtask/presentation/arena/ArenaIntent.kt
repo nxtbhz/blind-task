@@ -11,7 +11,8 @@ sealed class ArenaIntent {
     // Progression & Focus Economy actions
     data object BreakCooldown : ArenaIntent()
     data object PaidReroll : ArenaIntent()
-    data object PurchasePaidReroll : ArenaIntent()
+    data class PurchasePaidReroll(val reason: String) : ArenaIntent()
+    data object DismissPaidRerollDialog : ArenaIntent()
     data class AbandonTask(val reason: String) : ArenaIntent()
     data object ShowAbandonDialog : ArenaIntent()
     data object DismissAbandonDialog : ArenaIntent()

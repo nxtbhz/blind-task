@@ -44,8 +44,8 @@ class GrantTaskCompletionRewardUseCase(
         // Get or create UserProgress
         val progress = progressRepository.getUserProgress() ?: UserProgress.initial(now)
 
-        // Count total completed tasks that have actually been rewarded
-        val rewardedCount = taskRepository.getCompletedTasks().count { it.rewardGrantedAt != null } + 1
+        // Count in SQL to avoid loading the complete task history on every reward.
+        val rewardedCount = taskRepository.getCompletedTaskStats().rewarded + 1
         val energyGained = if (rewardedCount > 0 && rewardedCount % ENERGY_GAIN_EVERY_N == 0) 1 else 0
 
         val updatedProgress = progress.copy(

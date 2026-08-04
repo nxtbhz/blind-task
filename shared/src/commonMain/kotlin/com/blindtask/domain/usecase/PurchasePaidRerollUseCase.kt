@@ -49,7 +49,7 @@ class PurchasePaidRerollUseCase(
         val tz = TimeZone.currentSystemDefault()
         val dayKey = now.toLocalDateTime(tz).date.toString()
         val ledger = progressRepository.getLedger(dayKey)
-        if (ledger?.freePaidRerollUsed == true) return PaidRerollResult.DailyLimitReached
+        if (ledger?.paidRerollUsed == true) return PaidRerollResult.DailyLimitReached
 
         // XP check
         val progress = progressRepository.getUserProgress() ?: return PaidRerollResult.InsufficientXp
@@ -94,7 +94,7 @@ class PurchasePaidRerollUseCase(
         progressRepository.upsertLedger(
             DailyRerollLedger(
                 dayKey = dayKey,
-                freePaidRerollUsed = true,
+                paidRerollUsed = true,
                 cooldownBreakUsed = ledger?.cooldownBreakUsed ?: false,
                 updatedAt = now,
             )

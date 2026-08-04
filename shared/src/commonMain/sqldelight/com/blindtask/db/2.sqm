@@ -1,0 +1,16 @@
+-- Keep exactly one active session before enforcing the repository-level singleton.
+DELETE FROM active_session
+WHERE id NOT IN (
+    SELECT id FROM active_session
+    ORDER BY
+        CASE state
+            WHEN 'ACTIVE' THEN 0
+            WHEN 'COOLDOWN' THEN 1
+            ELSE 2
+        END,
+        drawn_at DESC
+    LIMIT 1
+);
+
+CREATE INDEX task_pending_draw_idx ON task(status, urgency, created_at, id);
+CREATE INDEX task_completed_reward_idx ON task(status, reward_granted_at);

@@ -29,6 +29,7 @@ kotlin {
             
             implementation(libs.androidx.lifecycle.viewmodel.compose)
             implementation(libs.koin.compose)
+            implementation(libs.datetime)
         }
         
         androidMain.dependencies {

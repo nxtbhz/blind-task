@@ -6,11 +6,13 @@ import com.benasher44.uuid.Uuid
 import com.blindtask.data.mapper.toDomain
 import com.blindtask.db.BlindTaskDatabase
 import com.blindtask.domain.entity.Task
+import com.blindtask.domain.entity.enums.UrgencyLevel
+import com.blindtask.domain.repository.CompletedTaskStats
 import com.blindtask.domain.repository.PendingCounts
 import com.blindtask.domain.repository.TaskRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 class TaskRepositoryImpl(
@@ -58,6 +60,32 @@ class TaskRepositoryImpl(
             .map { it.toDomain() }
     }
 
+    override suspend fun getPendingTaskAtOffset(urgency: UrgencyLevel, offset: Int): Task? =
+        withContext(Dispatchers.IO) {
+            database.taskQueries.selectPendingTaskAtOffset(
+                urgency = urgency.name,
+                value_ = offset.toLong(),
+            ).executeAsOneOrNull()?.toDomain()
+        }
+
+    override suspend fun getPendingTaskCount(urgency: UrgencyLevel): Int = withContext(Dispatchers.IO) {
+        database.taskQueries.selectPendingTaskCountByUrgency(urgency.name)
+            .executeAsOne()
+            .toInt()
+    }
+
+    override suspend fun getCompletedTaskStats(): CompletedTaskStats = withContext(Dispatchers.IO) {
+        database.taskQueries.selectCompletedTaskStats()
+            .executeAsOne()
+            .let { row ->
+                CompletedTaskStats(
+                    completed = row.completed_count.toInt(),
+                    urgentCompleted = row.urgent_completed_count.toInt(),
+                    rewarded = row.rewarded_count.toInt(),
+                )
+            }
+    }
+
     override suspend fun getById(id: Uuid): Task? = withContext(Dispatchers.IO) {
         database.taskQueries.selectById(id.toString())
             .executeAsOneOrNull()
@@ -65,19 +93,9 @@ class TaskRepositoryImpl(
     }
 
     override fun observePendingCounts(): Flow<PendingCounts> {
-        val urgentFlow = database.taskQueries.observePendingUrgentCount()
+        return database.taskQueries.observePendingCounts()
             .asFlow()
             .mapToOne(Dispatchers.Default)
-
-        val normalFlow = database.taskQueries.observePendingNormalCount()
-            .asFlow()
-            .mapToOne(Dispatchers.Default)
-
-        return combine(urgentFlow, normalFlow) { urgent, normal ->
-            PendingCounts(
-                urgent = urgent.toInt(),
-                normal = normal.toInt(),
-            )
-        }
+            .map { row -> PendingCounts(row.urgent_count.toInt(), row.normal_count.toInt()) }
     }
 }

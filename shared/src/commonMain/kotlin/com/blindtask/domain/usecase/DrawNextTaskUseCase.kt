@@ -41,16 +41,23 @@ class DrawNextTaskUseCase(
             return DrawResult.CooldownActive(until = session.lockUntil!!)
         }
 
-        // Busca elegíveis — apenas PENDING
-        val pending = taskRepository.getPendingTasks()
-        if (pending.isEmpty()) return DrawResult.BacklogEmpty
+        // An expired cooldown must never survive into the next draw. Besides
+        // keeping the persisted state honest, this repairs databases created
+        // by older versions that could contain stale session rows.
+        if (session != null) {
+            sessionRepository.clearSession()
+        }
 
-        // Prioridade absoluta para urgentes
-        val pool = pending.filter { it.urgency == UrgencyLevel.URGENT }
-            .takeIf { it.isNotEmpty() }
-            ?: pending  // fallback: normais
+        // Prioridade absoluta para urgentes, sem materializar todo o backlog.
+        val urgentCount = taskRepository.getPendingTaskCount(UrgencyLevel.URGENT)
+        val urgency = if (urgentCount > 0) UrgencyLevel.URGENT else UrgencyLevel.NORMAL
+        val count = if (urgentCount > 0) urgentCount else taskRepository.getPendingTaskCount(urgency)
+        if (count == 0) return DrawResult.BacklogEmpty
 
-        val chosen = random.pickFrom(pool)
+        val chosen = taskRepository.getPendingTaskAtOffset(
+            urgency = urgency,
+            offset = random.nextInt(count),
+        ) ?: return DrawResult.BacklogEmpty
 
         // Atualiza task para IN_PROGRESS
         val updatedTask = chosen.copy(

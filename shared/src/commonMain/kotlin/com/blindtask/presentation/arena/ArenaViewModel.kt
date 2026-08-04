@@ -28,29 +28,44 @@ class ArenaViewModel(
     val uiState: StateFlow<ArenaUiState> = _uiState.asStateFlow()
 
     private var cooldownJob: Job? = null
+    private var observersJob: Job? = null
+    private var drawInProgress = false
 
-    init {
+    /** Starts only while the Arena route is visible. */
+    fun start() {
+        if (observersJob != null) return
+        observersJob = scope.launch {
+            supervisorScope {
         // Initialize user progress on startup (creates default if absent)
-        scope.launch { getUserProgress() }
+                launch { getUserProgress() }
 
         // Observe Arena State (session + pending counts)
-        observeArenaState()
-            .onEach { arenaState -> applyArenaState(arenaState) }
-            .launchIn(scope)
+                observeArenaState()
+                    .onEach { arenaState -> applyArenaState(arenaState) }
+                    .launchIn(this)
 
         // Observe User Progress in real-time
-        progressRepository.observeUserProgress()
-            .onEach { progress ->
-                _uiState.update { it.copy(userProgress = progress) }
-            }
-            .launchIn(scope)
+                progressRepository.observeUserProgress()
+                    .onEach { progress ->
+                        _uiState.update { it.copy(userProgress = progress) }
+                    }
+                    .launchIn(this)
 
         // Observe badges in real-time
-        badgeRepository.observeAll()
-            .onEach { badges ->
-                _uiState.update { it.copy(badges = badges) }
+                badgeRepository.observeAll()
+                    .onEach { badges ->
+                        _uiState.update { it.copy(badges = badges) }
+                    }
+                    .launchIn(this)
             }
-            .launchIn(scope)
+        }
+    }
+
+    fun stop() {
+        observersJob?.cancel()
+        observersJob = null
+        cooldownJob?.cancel()
+        cooldownJob = null
     }
 
     fun onIntent(intent: ArenaIntent) {
@@ -65,7 +80,9 @@ class ArenaViewModel(
             is ArenaIntent.TickCooldown -> updateCooldownTick()
             is ArenaIntent.BreakCooldown -> handleBreakCooldown()
             is ArenaIntent.PaidReroll -> showPaidRerollDialog()
-            is ArenaIntent.PurchasePaidReroll -> handlePaidReroll()
+            is ArenaIntent.PurchasePaidReroll -> handlePaidReroll(intent.reason)
+            is ArenaIntent.DismissPaidRerollDialog ->
+                _uiState.update { it.copy(showPaidRerollDialog = false, abandonError = null) }
             is ArenaIntent.ShowAbandonDialog ->
                 _uiState.update { it.copy(showAbandonDialog = true, abandonError = null) }
             is ArenaIntent.DismissAbandonDialog ->
@@ -74,27 +91,63 @@ class ArenaViewModel(
         }
     }
 
-    private fun handleDraw() {
+    private fun launchAction(
+        mode: ArenaMode? = null,
+        block: suspend () -> Unit,
+    ) {
+        // State is updated before launching so two taps in the same frame still
+        // result in a single domain operation.
+        if (_uiState.value.isLoading) return
+        _uiState.update { state ->
+            if (mode == null) state.copy(isLoading = true)
+            else state.copy(isLoading = true, mode = mode)
+        }
         scope.launch {
-            _uiState.update { it.copy(isLoading = true, mode = ArenaMode.Drawing) }
-            delay(800L) // draw animation duration
-            when (val result = drawNextTask()) {
-                is DrawResult.TaskAssigned ->
-                    _uiState.update { it.copy(isLoading = false, mode = ArenaMode.TaskActive(result.task)) }
-                is DrawResult.BacklogEmpty ->
-                    _uiState.update { it.copy(isLoading = false, mode = ArenaMode.BacklogEmpty) }
-                is DrawResult.CooldownActive ->
-                    startCooldownTicker(result.until)
-                is DrawResult.AlreadyHasActiveTask ->
-                    _uiState.update { it.copy(isLoading = false, mode = ArenaMode.TaskActive(result.task)) }
+            try {
+                block()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        mode = if (it.mode is ArenaMode.Drawing) ArenaMode.Idle else it.mode,
+                        snackMessage = "Não foi possível concluir a ação. Tente novamente.",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun handleDraw() {
+        if (_uiState.value.isLoading) return
+        // The database observer receives the persisted task very quickly. Keep
+        // it from replacing the transient drawing state before the user sees it.
+        drawInProgress = true
+        launchAction(mode = ArenaMode.Drawing) {
+            try {
+                coroutineScope {
+                    val draw = async { drawNextTask() }
+                    delay(DRAW_ANIMATION_MIN_DURATION_MS)
+                    when (val result = draw.await()) {
+                        is DrawResult.TaskAssigned ->
+                            _uiState.update { it.copy(isLoading = false, mode = ArenaMode.TaskActive(result.task)) }
+                        is DrawResult.BacklogEmpty ->
+                            _uiState.update { it.copy(isLoading = false, mode = ArenaMode.BacklogEmpty) }
+                        is DrawResult.CooldownActive ->
+                            activateCooldown(result.until)
+                        is DrawResult.AlreadyHasActiveTask ->
+                            _uiState.update { it.copy(isLoading = false, mode = ArenaMode.TaskActive(result.task)) }
+                    }
+                }
+            } finally {
+                drawInProgress = false
             }
         }
     }
 
     private fun handleComplete() {
-        scope.launch {
-            _uiState.update { it.copy(isLoading = true) }
-
+        launchAction {
             // Get task id before completing (session will be cleared)
             val activeMode = _uiState.value.mode
             val completedTask = if (activeMode is ArenaMode.TaskActive) activeMode.task else null
@@ -127,28 +180,27 @@ class ArenaViewModel(
     }
 
     private fun handlePostpone(reason: String) {
-        scope.launch {
+        launchAction {
             when (val result = postponeTask(reason)) {
                 is PostponeResult.ReasonTooShort ->
                     _uiState.update {
-                        it.copy(postponeError = "Explique melhor — mínimo 30 caracteres (${reason.trim().length}/30)")
+                        it.copy(isLoading = false, postponeError = "Explique melhor — mínimo 30 caracteres (${reason.trim().length}/30)")
                     }
                 is PostponeResult.Success -> {
                     _uiState.update {
-                        it.copy(showPostponeDialog = false, postponeReason = "")
+                        it.copy(isLoading = false, showPostponeDialog = false, postponeReason = "")
                     }
                     evaluateBadges()
-                    startCooldownTicker(result.cooldownUntil)
+                    activateCooldown(result.cooldownUntil)
                 }
                 is PostponeResult.NoActiveTask ->
-                    _uiState.update { it.copy(showPostponeDialog = false) }
+                    _uiState.update { it.copy(isLoading = false, showPostponeDialog = false, snackMessage = "Nenhuma missão ativa.") }
             }
         }
     }
 
     private fun handleBreakCooldown() {
-        scope.launch {
-            _uiState.update { it.copy(isLoading = true) }
+        launchAction {
             when (breakCooldown()) {
                 BreakCooldownResult.Success -> {
                     cooldownJob?.cancel()
@@ -171,20 +223,19 @@ class ArenaViewModel(
     }
 
     private fun showPaidRerollDialog() {
-        // Paid reroll is shown inside AbandonDialog with a special mode — reuse the abandon dialog
-        _uiState.update { it.copy(showAbandonDialog = true, abandonError = null) }
+        _uiState.update { it.copy(showPaidRerollDialog = true, abandonError = null) }
     }
 
-    private fun handlePaidReroll() {
-        scope.launch {
-            val reason = _uiState.value.abandonReason
-            _uiState.update { it.copy(isLoading = true) }
+    private fun handlePaidReroll(reason: String) {
+        launchAction {
             when (purchasePaidReroll(reason)) {
                 PaidRerollResult.Success -> {
+                    updateHabitSnapshot.onTaskPostponed()
+                    evaluateBadges()
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            showAbandonDialog = false,
+                            showPaidRerollDialog = false,
                             abandonReason = "",
                             mode = ArenaMode.Idle,
                             snackMessage = "🎲 Reroll executado! -50 XP",
@@ -192,7 +243,7 @@ class ArenaViewModel(
                     }
                 }
                 PaidRerollResult.NoActiveTask ->
-                    _uiState.update { it.copy(isLoading = false, snackMessage = "Nenhuma missão ativa.") }
+                    _uiState.update { it.copy(isLoading = false, showPaidRerollDialog = false, snackMessage = "Nenhuma missão ativa.") }
                 PaidRerollResult.InsufficientXp ->
                     _uiState.update { it.copy(isLoading = false, snackMessage = "XP insuficiente — precisa de 50 XP.") }
                 PaidRerollResult.DailyLimitReached ->
@@ -209,11 +260,11 @@ class ArenaViewModel(
     }
 
     private fun handleAbandon(reason: String) {
-        scope.launch {
+        launchAction {
             when (val result = abandonTask(reason)) {
                 AbandonTaskResult.ReasonTooShort ->
                     _uiState.update {
-                        it.copy(abandonError = "Descreva melhor o motivo — mínimo 30 caracteres (${reason.trim().length}/30)")
+                        it.copy(isLoading = false, abandonError = "Descreva melhor o motivo — mínimo 30 caracteres (${reason.trim().length}/30)")
                     }
                 AbandonTaskResult.Success -> {
                     updateHabitSnapshot.onTaskPostponed() // counts as postpone in habit tracking
@@ -221,6 +272,7 @@ class ArenaViewModel(
                     _uiState.update {
                         it.copy(
                             showAbandonDialog = false,
+                            isLoading = false,
                             abandonReason = "",
                             mode = ArenaMode.Idle,
                             snackMessage = "⚠️ Missão abandonada. -10 XP",
@@ -228,7 +280,7 @@ class ArenaViewModel(
                     }
                 }
                 AbandonTaskResult.NoActiveTask ->
-                    _uiState.update { it.copy(showAbandonDialog = false) }
+                    _uiState.update { it.copy(isLoading = false, showAbandonDialog = false, snackMessage = "Nenhuma missão ativa.") }
             }
         }
     }
@@ -238,12 +290,13 @@ class ArenaViewModel(
     }
 
     private fun applyArenaState(state: ArenaState) {
+        if (drawInProgress) return
+
         when (state) {
             is ArenaState.TaskActive ->
                 _uiState.update { it.copy(mode = ArenaMode.TaskActive(state.task), isLoading = false) }
             is ArenaState.Cooldown -> {
-                _uiState.update { it.copy(showPostponeDialog = false, postponeReason = "") }
-                startCooldownTicker(state.until)
+                activateCooldown(state.until)
             }
             is ArenaState.BacklogEmpty ->
                 _uiState.update {
@@ -266,17 +319,26 @@ class ArenaViewModel(
         }
     }
 
-    private fun startCooldownTicker(until: Instant) {
+    private fun activateCooldown(until: Instant) {
+        _uiState.update {
+            it.copy(
+                isLoading = false,
+                mode = ArenaMode.Cooldown(until = until),
+                showPostponeDialog = false,
+                postponeReason = "",
+            )
+        }
+        startCooldownExpiryTimer(until)
+    }
+
+    private fun startCooldownExpiryTimer(until: Instant) {
         cooldownJob?.cancel()
         cooldownJob = scope.launch {
-            while (true) {
-                val remaining = until.epochSeconds - clock.now().epochSeconds
-                if (remaining <= 0) {
-                    _uiState.update { it.copy(mode = ArenaMode.Idle) }
-                    break
-                }
-                _uiState.update { it.copy(mode = ArenaMode.Cooldown(remainingSeconds = remaining, until = until)) }
-                delay(1000L)
+            val remainingMilliseconds =
+                ((until.epochSeconds - clock.now().epochSeconds).coerceAtLeast(0L)) * 1_000L
+            delay(remainingMilliseconds)
+            if (_uiState.value.mode is ArenaMode.Cooldown) {
+                _uiState.update { it.copy(isLoading = false, mode = ArenaMode.Idle) }
             }
         }
     }
@@ -284,7 +346,11 @@ class ArenaViewModel(
     private fun updateCooldownTick() {
         val current = _uiState.value.mode
         if (current is ArenaMode.Cooldown) {
-            startCooldownTicker(current.until)
+            startCooldownExpiryTimer(current.until)
         }
+    }
+
+    private companion object {
+        const val DRAW_ANIMATION_MIN_DURATION_MS = 1_200L
     }
 }

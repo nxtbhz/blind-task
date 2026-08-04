@@ -16,6 +16,7 @@ import com.blindtask.domain.entity.enums.UrgencyLevel
 import com.blindtask.domain.provider.ClockProvider
 import com.blindtask.domain.provider.RandomProvider
 import com.blindtask.domain.repository.BadgeRepository
+import com.blindtask.domain.repository.CompletedTaskStats
 import com.blindtask.domain.repository.PendingCounts
 import com.blindtask.domain.repository.ProgressRepository
 import com.blindtask.domain.repository.SessionRepository
@@ -37,6 +38,16 @@ class FakeTaskRepository(initial: List<Task> = emptyList()) : TaskRepository {
     }
     override suspend fun getPendingTasks() = tasks.filter { it.isEligibleForDraw() }
     override suspend fun getCompletedTasks() = tasks.filter { it.status == TaskStatus.COMPLETED }
+    override suspend fun getPendingTaskAtOffset(urgency: UrgencyLevel, offset: Int) =
+        tasks.filter { it.status == TaskStatus.PENDING && it.urgency == urgency }
+            .getOrNull(offset)
+    override suspend fun getPendingTaskCount(urgency: UrgencyLevel) =
+        tasks.count { it.status == TaskStatus.PENDING && it.urgency == urgency }
+    override suspend fun getCompletedTaskStats() = CompletedTaskStats(
+        completed = tasks.count { it.status == TaskStatus.COMPLETED },
+        urgentCompleted = tasks.count { it.status == TaskStatus.COMPLETED && it.urgency == UrgencyLevel.URGENT },
+        rewarded = tasks.count { it.status == TaskStatus.COMPLETED && it.rewardGrantedAt != null },
+    )
     override suspend fun getById(id: Uuid) = tasks.find { it.id == id }
     override fun observePendingCounts() = flow {
         emit(
@@ -116,6 +127,7 @@ class FakeClockProvider(private val fixedEpoch: Long = 1_700_000_000L) : ClockPr
 
 class FakeRandomProvider(private val pickIndex: Int = 0) : RandomProvider {
     override fun <T> pickFrom(list: List<T>): T = list[pickIndex.coerceIn(0, list.lastIndex)]
+    override fun nextInt(bound: Int): Int = pickIndex.coerceIn(0, bound - 1)
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
